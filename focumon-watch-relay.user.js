@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.1
+// @version      2.2
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -139,6 +139,18 @@
     if (cancel) cancel.click();
   }
 
+  // In a session: what Focumon shows. Before one: the buddy last seen or picked.
+  function myBuddies() {
+    const live = buddies();
+    if (live.length) {
+      const last = JSON.stringify({ img: live[0].img, lv: live[0].lv });
+      if (GM_getValue('picked', '') !== last) GM_setValue('picked', last);
+      return live;
+    }
+    const last = GM_getValue('picked', '');
+    return quick() && last ? [JSON.parse(last)] : [];
+  }
+
   function readState() {
     const stack = [...document.querySelectorAll('#stack_items > [id^="stack_item_"]')].map((el) => ({
       id: el.id.replace('stack_item_', ''),
@@ -153,7 +165,7 @@
       status: meta ? meta.content : '',
       toggle: text($('form[action$="/toggle_state"] button p')),
       avatar: avatar ? avatar.src : '',
-      buddies: buddies(),
+      buddies: myBuddies(),
       canStart: !!quick(),
       canEnd: !!flag(),
       rewards: !!rewards(),
@@ -169,7 +181,12 @@
     if (command.action === 'unbox') return closeChange();
     if (command.action === 'pick') {
       const tile = tiles[Number(command.id)];
-      if (tile && tile.isConnected) tile.click();
+      if (tile && tile.isConnected) {
+        // remember it, so the watch can show it before a session starts
+        const info = tileInfo(tile, 0);
+        GM_setValue('picked', JSON.stringify({ img: info.img, lv: info.lv }));
+        tile.click();
+      }
       return;
     }
     if (command.action === 'quick') target = quick();
@@ -198,7 +215,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.1: ' + message;
+    const next = 'Watch 2.2: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 

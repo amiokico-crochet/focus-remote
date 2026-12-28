@@ -71,15 +71,14 @@ const PAGE = `<!doctype html>
   #ver{color:#777;font-size:calc(var(--u)*5)}
   #box{position:fixed;inset:0;z-index:2;overflow-y:auto;overscroll-behavior:contain;background:#000;
     padding:calc(var(--u)*10) calc(var(--u)*10) calc(var(--u)*30)}
-  .col,#choices{display:flex;flex-direction:column;gap:calc(var(--u)*4)}
   #box button{flex:none}
+  #back{width:100%}
   .pill{min-height:calc(var(--u)*28);border-radius:calc(var(--u)*14);font-size:calc(var(--u)*9)}
   #grid{display:grid;grid-template-columns:1fr 1fr;gap:calc(var(--u)*3);margin-top:calc(var(--u)*5)}
   #grid button{min-width:0;padding:0 0 calc(var(--u)*3);border-radius:calc(var(--u)*7);overflow:hidden;font-size:calc(var(--u)*8)}
   #grid i{display:block;font-style:normal;font-size:calc(var(--u)*6);padding:calc(var(--u)*2);color:#fff}
   #grid img{width:calc(var(--u)*24);height:calc(var(--u)*24)}
-  #grid span{display:block;white-space:nowrap}
-  #grid span:nth-of-type(1){font-size:calc(var(--u)*6);overflow:hidden;text-overflow:ellipsis}
+  #grid span{display:block}
 </style>
 <div class="page">
 <div id="row"><img id="me" alt="me"><div id="pals"></div></div>
@@ -98,14 +97,10 @@ const PAGE = `<!doctype html>
 <button id="end" hidden>End session</button>
 <button id="rewards" class="main" hidden>Get rewards</button>
 <button id="jump"></button>
-<div id="ver">v8 buddy filters</div>
+<div id="ver">v9 quick change</div>
 </div>
 <div id="box" hidden>
-<div class="col">
 <button id="back" class="pill main">Back</button>
-<div class="col" id="filters"></div>
-</div>
-<div id="choices" hidden></div>
 <div id="grid"></div>
 <div id="note"></div>
 </div>
@@ -133,69 +128,34 @@ const PAGE = `<!doctype html>
   }
   const COLORS = { Fairy: '#c4738f', Fighting: '#9c6052', Psychic: '#b5788f', Grass: '#6f949c', Poison: '#5f9440',
     Ground: '#b08355', Fire: '#dd6b6b', Normal: '#7b7b7f', Ghost: '#9d7fca', Dark: '#69505a', Ice: '#6f8df0', Electric: '#a89a2c' };
-  const FILTERS = [['type', 'Type'], ['rarity', 'Rarity'], ['shape', 'Shape'], ['fav', 'Hearts'], ['sort', 'Sort']];
-  const picked = { type: '', rarity: '', shape: '', fav: '', sort: '' };
-  let box = [], asked = 0;
-  function pill(label, tap) {
-    const b = document.createElement('button');
-    b.className = 'pill';
-    b.textContent = label;
-    b.onclick = tap;
-    return b;
-  }
-  function options(key) {
-    if (key === 'fav') return ['', 'Only hearts'];
-    if (key === 'sort') return ['', 'Level', 'Name'];
-    return [''].concat(Array.from(new Set(box.map((f) => f[key]).filter(Boolean))).sort());
-  }
-  const shownAs = (key, value) => value || (key === 'sort' ? 'Default' : 'All');
-  function showList(on) {
-    el('choices').hidden = on;
-    el('filters').hidden = el('grid').hidden = !on;
-    el('box').scrollTop = 0;
-  }
-  function choose(key) {
-    el('choices').innerHTML = '';
-    options(key).forEach((value) => {
-      const b = pill(shownAs(key, value), () => { picked[key] = value; showList(true); grid(); });
-      if (value === picked[key]) b.className = 'pill main';
-      el('choices').appendChild(b);
-    });
-    showList(false);
-  }
-  function grid() {
-    el('filters').innerHTML = '';
-    FILTERS.forEach((f) => el('filters').appendChild(pill(f[1] + ': ' + shownAs(f[0], picked[f[0]]), () => choose(f[0]))));
-    const list = box.filter((f) => ['type', 'rarity', 'shape'].every((k) => !picked[k] || f[k] === picked[k])
-      && (!picked.fav || f.fav));
-    if (picked.sort === 'Level') list.sort((a, b) => b.lv - a.lv);
-    if (picked.sort === 'Name') list.sort((a, b) => a.name.localeCompare(b.name));
+  let asked = false;
+  function grid(list, note) {
     el('grid').innerHTML = '';
     list.forEach((f) => {
       const b = document.createElement('button'), top = document.createElement('i'),
-        pic = document.createElement('img'), name = document.createElement('span'), lv = document.createElement('span');
+        pic = document.createElement('img'), lv = document.createElement('span');
       top.textContent = f.type || '?';
-      top.style.background = COLORS[f.type] || '#555';
+      const color = Object.keys(COLORS).find((k) => k.toLowerCase() === f.type.toLowerCase());
+      top.style.background = COLORS[color] || '#555';
       pic.src = f.img;
-      name.textContent = f.name;
-      lv.textContent = (f.fav ? '\u2665 ' : '') + 'Lv ' + f.lv;
-      [top, pic, name, lv].forEach((part) => b.appendChild(part));
-      b.onclick = () => { el('note').textContent = 'Picking is not hooked up yet'; el('note').scrollIntoView(); };
+      lv.textContent = (f.fav ? '\\u2665 ' : '') + 'Lv ' + f.lv;
+      [top, pic, lv].forEach((part) => b.appendChild(part));
+      b.onclick = () => { el('box').hidden = true; send('pick', f.id); scrollTo(0, 0); };
       el('grid').appendChild(b);
     });
-    el('note').textContent = list.length ? '' : (box.length ? 'No match' : 'Loading...');
+    el('note').textContent = note;
   }
   function openBox() {
     el('box').hidden = false;
-    asked = Date.now();
-    showList(true);
-    grid();
+    el('box').scrollTop = 0;
+    asked = true;
+    grid([], 'Loading...');
     google.script.run.sendCommand('box', '');
   }
   function draw(s) {
     state = s;
-    if (s && s.box && asked) { box = s.box; asked = 0; grid(); }
-    el('change').hidden = !s || !s.canStart;
+    if (s && s.box && asked) { asked = false; grid(s.box, s.boxError || ''); }
+    el('change').hidden = !s || !s.canChange;
     el('done').hidden = el('toggle').hidden = el('end').hidden = el('rewards').hidden = el('start').hidden = true;
     if (!s) { el('now').textContent = 'Laptop not connected'; el('list').innerHTML = ''; listed = ''; return; }
     if (s.avatar) el('me').src = s.avatar;
@@ -250,7 +210,7 @@ const PAGE = `<!doctype html>
   el('me').onclick = () => scrollTo(0, 0);
   el('start').onclick = () => send('quick');
   el('change').onclick = openBox;
-  el('back').onclick = () => { if (el('choices').hidden) el('box').hidden = true; else showList(true); };
+  el('back').onclick = () => { el('box').hidden = true; asked = false; google.script.run.sendCommand('unbox', ''); };
   el('end').onclick = () => send('finish');
   el('rewards').onclick = () => send('rewards');
   el('jump').onclick = () => setHop(!hopping);

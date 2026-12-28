@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      1.8
+// @version      1.9
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -70,33 +70,54 @@
     return $('[id^="mini_display_self_"] img') || img;
   }
 
-  // your whole collection, read from the My Focumon page only when the watch asks
-  let box = null, boxUntil = 0;
-  const SHAPES = { 'M236.78': 'Triangle', 'M240,128': 'Diamond', 'M231.26': 'Pentagon' };
-  function parseBox(html) {
-    const page = new DOMParser().parseFromString(html, 'text/html');
-    return [...page.querySelectorAll('a.group[href^="/focumons/"]')].map((card) => {
-      const img = card.querySelector('img[src*="/focumon/"]');
-      if (!img) return null;
-      const paths = [...card.querySelectorAll('path')].map((p) => p.getAttribute('d') || '');
-      const shape = Object.keys(SHAPES).find((k) => paths.some((d) => d.startsWith(k)));
-      return {
-        id: card.getAttribute('href').split('/').pop().split('-')[0],
-        name: text(card.querySelector('p.line-clamp-1')),
-        lv: Number((/LV\.\s*(\d+)/i.exec(card.textContent) || [])[1] || 0),
-        type: text(card.querySelector('.absolute.top-0 > div')),
-        rarity: text(card.querySelector('.absolute.top-1 > div')),
-        shape: shape ? SHAPES[shape] : '',
-        fav: paths.some((d) => d.startsWith('M240,94')),
-        img: new URL(img.getAttribute('src'), 'https://www.focumon.com/').href,
-      };
-    }).filter(Boolean);
+  // Quick change: press Focumon's own Change button, copy its list, tap your pick
+  let box = null, boxError = '', boxUntil = 0, tiles = [];
+  function changeButton() {
+    const tip = $('[data-tip="Change" i]');
+    if (!tip) return null;
+    return tip.matches('a, button') ? tip : tip.querySelector('a, button') || tip.closest('a, button') || tip;
   }
-  function loadBox() {
-    fetch('/focumons', { credentials: 'same-origin' })
-      .then((res) => res.text())
-      .then((html) => { box = parseBox(html); boxUntil = Date.now() + 15000; })
-      .catch(() => {});
+  const buddyTiles = () => [...document.querySelectorAll('a, button, label')]
+    .filter((el) => el.querySelector('img[src*="/focumon/mini/"]') && !el.closest('#habits, header'));
+  function tileInfo(el, i) {
+    const bits = [...el.querySelectorAll('*')].filter((n) => !n.children.length).map((n) => n.textContent.trim());
+    const numbers = bits.filter((t) => /^\d+$/.test(t));
+    const words = bits.filter((t) => /^[A-Za-z]{3,}$/.test(t) && !/^lv$/i.test(t));
+    return {
+      id: String(i),
+      type: words[0] || '',
+      lv: numbers.length ? Number(numbers[0]) : '',
+      fav: [...el.querySelectorAll('path')].some((p) => (p.getAttribute('d') || '').startsWith('M240,94')),
+      img: el.querySelector('img[src*="/focumon/mini/"]').src,
+    };
+  }
+  function share(list, error) {
+    box = list;
+    boxError = error;
+    boxUntil = Date.now() + 15000;
+  }
+  function openChange() {
+    const button = changeButton();
+    if (!button) return share([], 'No Change button on the laptop page');
+    const before = new Set(buddyTiles());
+    let tries = 0;
+    button.click();
+    (function wait() {
+      let found = buddyTiles().filter((el) => !before.has(el));
+      // the list may already have been open on the laptop
+      if (!found.length && tries > 5) found = buddyTiles().filter((el) => el.closest('#focumon_select_tag, dialog'));
+      if (found.length) {
+        tiles = found;
+        return share(found.map(tileInfo), '');
+      }
+      if (++tries > 20) return share([], 'The list did not open on the laptop');
+      setTimeout(wait, 300);
+    })();
+  }
+  function closeChange() {
+    const cancel = [...document.querySelectorAll('#focumon_select_tag *, dialog *')]
+      .find((el) => !el.children.length && /^cancel$/i.test(el.textContent.trim()));
+    if (cancel) cancel.click();
   }
 
   function readState() {
@@ -117,13 +138,21 @@
       canStart: !!quick(),
       canEnd: !!flag(),
       rewards: !!rewards(),
+      canChange: !!changeButton(),
       box: Date.now() < boxUntil ? box : undefined,
+      boxError: Date.now() < boxUntil ? boxError : undefined,
     };
   }
 
   function run(command) {
     let target = null;
-    if (command.action === 'box') return loadBox();
+    if (command.action === 'box') return openChange();
+    if (command.action === 'unbox') return closeChange();
+    if (command.action === 'pick') {
+      const tile = tiles[Number(command.id)];
+      if (tile && tile.isConnected) tile.click();
+      return;
+    }
     if (command.action === 'quick') target = quick();
     else if (command.action === 'finish') target = flag();
     else if (command.action === 'rewards') target = rewards();
@@ -147,7 +176,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 1.8: ' + message;
+    const next = 'Watch 1.9: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 

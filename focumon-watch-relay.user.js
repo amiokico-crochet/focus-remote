@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.0
+// @version      2.1
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -87,8 +87,11 @@
     // by its tooltip, or else by the paw icon next to the binoculars
     let tip = $('[data-tip="Change" i], [title="Change" i], [aria-label="Change" i]');
     if (!tip) {
-      const paw = document.querySelector('#daily_logs_home_view path[d^="M240,108a28"]');
-      tip = paw && paw.closest('a, button, label, [data-action*="click"]');
+      const paw = [...document.querySelectorAll('path[d^="M240,108a28"]')]
+        .map((p) => p.closest('a, button, label, [data-action*="click"]'))
+        .find((el) => el && !el.closest('header, .btm-nav, .focumon-index-link, .grid-cols-7'));
+      // or the link that opens a buddy list (the habit ones are a different list)
+      tip = paw || $('a[href*="/focumons/select"]:not([href*="for=habit"])');
     }
     if (!tip) return null;
     return tip.matches('a, button') ? tip : tip.querySelector('a, button') || tip.closest('a, button') || tip;
@@ -114,7 +117,7 @@
   }
   function openChange() {
     const button = changeButton();
-    if (!button) return share([], 'No Change button on the laptop page');
+    if (!button) return share([], 'Laptop cannot find Change. Use Copy buddy list info');
     const before = new Set(buddyTiles());
     let tries = 0;
     button.click();
@@ -154,7 +157,7 @@
       canStart: !!quick(),
       canEnd: !!flag(),
       rewards: !!rewards(),
-      canChange: !!changeButton(),
+      canChange: !!changeButton() || !!quick(),   // never just vanish; say why instead
       box: Date.now() < boxUntil ? box : undefined,
       boxError: Date.now() < boxUntil ? boxError : undefined,
     };
@@ -195,7 +198,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.0: ' + message;
+    const next = 'Watch 2.1: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 

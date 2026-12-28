@@ -147,7 +147,7 @@
       if (card) break;
       let el = img.parentElement;
       for (let up = 0; el && up < 4 && !el.closest('#habits'); up++, el = el.parentElement) {
-        if (/\bEXP\b/i.test(el.textContent)) { card = el; break; }
+        if (/EXP\s*\d+\s*\//i.test(el.textContent)) { card = el; break; }
       }
     }
     if (!card) return null;

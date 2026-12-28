@@ -19,7 +19,11 @@ function getState() {
   const saved = cache().get('state');
   if (!saved) return null;
   const state = JSON.parse(saved);
-  return Date.now() - state.at < 20000 ? state.data : null;
+  const age = Date.now() - state.at;
+  if (age >= 20000) return null;
+  state.data.at = state.at;
+  state.data.age = age;
+  return state.data;
 }
 
 function sendCommand(action, id) {
@@ -95,7 +99,7 @@ const PAGE = `<!doctype html>
 <div id="title">My stack</div>
 <div id="list"></div>
 <button id="jump"></button>
-<div id="ver">v10 one-tap end</div>
+<div id="ver">v11 quick wake</div>
 </div>
 <div id="box" hidden>
 <button id="back" class="pill main">Back</button>
@@ -150,6 +154,25 @@ const PAGE = `<!doctype html>
     grid([], 'Loading...');
     google.script.run.sendCommand('box', '');
   }
+  // Count on the watch between updates, so the time is right as soon as it wakes
+  let clock = null;
+  const seconds = (t) => String(t || '').split(':').reduce((sum, n) => sum * 60 + Number(n), 0);
+  function readTimer(s) {
+    if (clock && clock.at === s.at) return;
+    const value = s.timer ? seconds(s.timer) : NaN;
+    const way = clock && value ? Math.sign(value - clock.value) : 0;
+    clock = { at: s.at, value: value, way: way, text: s.timer, since: Date.now() - (s.age || 0) };
+    tick();
+  }
+  function tick() {
+    if (!clock) return;
+    if (!clock.way) { el('timer').textContent = clock.text || '--:--'; return; }
+    const now = Math.max(0, clock.value + clock.way * Math.floor((Date.now() - clock.since) / 1000));
+    const two = (n) => String(n).padStart(2, '0');
+    const hours = Math.floor(now / 3600);
+    el('timer').textContent = (clock.text.split(':').length > 2 ? two(hours) + ':' + two(Math.floor(now / 60) % 60)
+      : two(Math.floor(now / 60))) + ':' + two(now % 60);
+  }
   function draw(s) {
     state = s;
     if (s && s.box && asked) { asked = false; grid(s.box, s.boxError || ''); }
@@ -171,7 +194,7 @@ const PAGE = `<!doctype html>
     });
     shown = pals;
     el('status').textContent = s.status;
-    el('timer').textContent = s.timer || '--:--';
+    readTimer(s);
     const current = s.stack.find((t) => t.id === s.current);
     el('now').textContent = current ? current.name : 'Pick a task';
     el('done').hidden = !current;
@@ -194,9 +217,11 @@ const PAGE = `<!doctype html>
     });
     listed = key;
   }
+  let asking = 0;
   function refresh() {
-    if (waiting) return;
+    if (waiting && Date.now() - asking < 8000) return;   // a request can get stuck while asleep
     waiting = true;
+    asking = Date.now();
     google.script.run
       .withSuccessHandler((s) => { waiting = false; draw(s); })
       .withFailureHandler(() => { waiting = false; })
@@ -215,4 +240,10 @@ const PAGE = `<!doctype html>
   setHop(hopping);
   refresh();
   setInterval(refresh, 3000);
+  setInterval(tick, 500);
+  // waking the watch: show the right time and ask the laptop straight away
+  function wake() { if (document.hidden) return; tick(); waiting = false; refresh(); }
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('focus', wake);
+  window.addEventListener('pageshow', wake);
 </script>`;

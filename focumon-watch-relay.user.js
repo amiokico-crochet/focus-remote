@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.3
+// @version      2.4
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -21,12 +21,34 @@
   const $ = (s) => document.querySelector(s);
   const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
 
+  const sessionId = () => {
+    const link = document.querySelector('a[href$="/conclusion_review"]');
+    const found = link && /focus_sessions\/(\d+)/.exec(link.getAttribute('href'));
+    return found ? found[1] : '';
+  };
+  // A started block only counts for the session it was started in
+  function currentTask() {
+    const id = sessionId();
+    const saved = GM_getValue('currentSession', null);
+    const over = !id && !!document.querySelector('form[action$="/focus_sessions/quick_create"] button');
+    // a start with no session yet only carries into a session that begins within a minute
+    const age = Date.now() - GM_getValue('currentAt', 0);
+    const stale = age > 12 * 3600000 || (saved === '' && age > 60000);
+    if (over || stale || (id && saved !== '' && saved !== id)) GM_deleteValue('current');
+    else if (id && saved === '') GM_setValue('currentSession', id);
+    return GM_getValue('current', '');
+  }
+
   // remember which block was started, from the Mac or from the watch
   document.addEventListener('click', (e) => {
     const link = e.target.closest && e.target.closest('a[href]');
     const match = link && ACTION.exec(link.getAttribute('href'));
     if (!match) return;
-    if (match[2] === 'start') GM_setValue('current', match[1]);
+    if (match[2] === 'start') {
+      GM_setValue('current', match[1]);
+      GM_setValue('currentSession', sessionId());
+      GM_setValue('currentAt', Date.now());
+    }
     else if (GM_getValue('current', '') === match[1]) GM_deleteValue('current');
   }, true);
 
@@ -178,7 +200,7 @@
     const meta = $('#logo-timer-status-text');
     return {
       stack: stack.slice(0, 30),
-      current: GM_getValue('current', ''),
+      current: currentTask(),
       timer: text($('[data-logo-timer-target="body"]')),
       status: meta ? meta.content : '',
       toggle: text($('form[action$="/toggle_state"] button p')),
@@ -207,7 +229,10 @@
       }
       return;
     }
-    if (command.action === 'quick') target = quick();
+    if (command.action === 'quick') {
+      GM_deleteValue('current'); // a quick start is a blank session
+      target = quick();
+    }
     else if (command.action === 'finish') {
       target = flag();
       if (target) GM_setValue('ending', Date.now());
@@ -233,7 +258,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.3: ' + message;
+    const next = 'Watch 2.4: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.4
+// @version      2.5
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -258,7 +258,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.4: ' + message;
+    const next = 'Watch 2.5: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 
@@ -270,7 +270,7 @@
     // Narrow (phone) screens hide My Stack, so ask Focumon to load it anyway
     const frame = $('turbo-frame#my_stack[loading="lazy"]');
     if (frame) frame.setAttribute('loading', 'eager');
-    const useful = !!($('#stack_items') || quick());
+    const useful = !!($('#stack_items') || quick() || flag());   // a blank session counts too
     // other Focumon pages only check in when no home or session tab has lately
     if (useful) GM_setValue('useful', Date.now());
     else if (Date.now() - GM_getValue('useful', 0) < 12000) return void setTimeout(loop, 3000);
@@ -281,7 +281,7 @@
       note('could not read this page: ' + err.message);
       return void setTimeout(loop, 5000);
     }
-    if (!useful) state.status = 'Open Focumon home on laptop';
+    if (!useful) state.status = 'Open Focumon home or your session';
     busy = true;
     const retry = (why) => { busy = false; note(why); setTimeout(loop, 5000); };
     GM_xmlhttpRequest({

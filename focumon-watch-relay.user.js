@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.6
+// @version      2.7
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -12,6 +12,7 @@
 // @grant        GM_setClipboard
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
+// @connect      ntfy.sh
 // ==/UserScript==
 
 (function () {
@@ -258,8 +259,69 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.6: ' + message;
+    const next = 'Watch 2.7: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
+  }
+
+  // "Time's up!" alerts through the ntfy app. ntfy.sh holds them until they are due,
+  // so they arrive even if this page is asleep by then. Task names are never sent.
+  const channel = () => GM_getValue('ntfy', '');
+  function ntfy(method, path, delay) {
+    const headers = { Priority: '5', Title: 'Focus timer' };
+    if (delay) headers.Delay = delay + 's';
+    const failed = () => GM_setValue('alarmError', Date.now());
+    GM_xmlhttpRequest({
+      method: method,
+      anonymous: true,
+      url: 'https://ntfy.sh/' + channel() + path,
+      headers: method === 'POST' ? headers : {},
+      data: method === 'POST' ? "Time's up!" : null,
+      onload: (res) => { if (method === 'POST' && res.status >= 300) failed(); },
+      onerror: failed,
+      ontimeout: failed,
+    });
+  }
+  const cancelAlarm = (alarm) => (alarm.ids || []).forEach((id) => ntfy('DELETE', '/' + id));
+  function scheduleAlarm(alarm, ms) {
+    const now = Date.now();
+    alarm.ids = [0, 1, 2, 3, 4].map((i) => 't' + now + '-' + i);   // five buzzes, a minute apart
+    alarm.ids.forEach((id, i) => ntfy('POST', '/' + id, Math.max(10, Math.round(ms / 1000)) + i * 60));
+    alarm.endsAt = now + ms;
+  }
+
+  // Follow the task you are on: "Tidy Room (15 min)" alerts in 15 minutes.
+  // Finishing, switching or ending cancels; a break pauses the countdown.
+  function syncAlarm(s) {
+    if (!channel()) return;
+    let alarm = JSON.parse(GM_getValue('alarm', 'null'));
+    if (alarm && (s.rewards || s.current !== alarm.task)) {
+      cancelAlarm(alarm);
+      GM_deleteValue('alarm');
+      alarm = null;
+    }
+    if (!s.current || s.rewards) return;
+    if (!alarm) {
+      const task = s.stack.find((t) => t.id === s.current);
+      const minutes = task && /(\d+)\s*min/i.exec(task.name);
+      if (!minutes) return;
+      alarm = { task: s.current, left: Number(minutes[1]) * 60000, endsAt: 0, ids: [] };
+    }
+    const resting = !!s.toggle && !/take a break/i.test(s.toggle);
+    if (resting && alarm.endsAt) {
+      alarm.left = Math.max(0, alarm.endsAt - Date.now());
+      alarm.endsAt = 0;
+      cancelAlarm(alarm);
+    } else if (!resting && !alarm.endsAt && alarm.left > 0) {
+      scheduleAlarm(alarm, alarm.left);
+    }
+    GM_setValue('alarm', JSON.stringify(alarm));
+  }
+  function alarmNote() {
+    if (!channel()) return '';
+    if (Date.now() - GM_getValue('alarmError', 0) < 60000) return ', alert FAILED';
+    const alarm = JSON.parse(GM_getValue('alarm', 'null'));
+    const left = alarm && alarm.endsAt - Date.now();
+    return left > 0 ? ', alert in ' + Math.ceil(left / 60000) + ' min' : '';
   }
 
   let busy = false;
@@ -282,6 +344,7 @@
       note('could not read this page: ' + err.message);
       return void setTimeout(loop, 5000);
     }
+    syncAlarm(state);
     busy = true;
     const retry = (why) => { busy = false; note(why); setTimeout(loop, 5000); };
     GM_xmlhttpRequest({
@@ -297,7 +360,7 @@
           return retry('Google did not accept it (code ' + res.status + '). Check the /exec link');
         }
         busy = false;
-        note('connected');
+        note('connected' + alarmNote());
         if (reply.command) run(reply.command);
         loop();
       },
@@ -312,6 +375,11 @@
   }
 
   GM_registerMenuCommand('Set watch remote URL', askUrl);
+  GM_registerMenuCommand("Set time's-up channel", () => {
+    const value = window.prompt('ntfy channel name (leave empty to turn alerts off):', channel());
+    if (value !== null) GM_setValue('ntfy', value.trim().replace(/[^\w-]/g, ''));
+  });
+  GM_registerMenuCommand("Send test time's-up", () => (channel() ? ntfy('POST', '', 0) : note('set a channel first')));
   // if the buddy list still won't show, this copies just that part of the page
   GM_registerMenuCommand('Copy buddy list info', () => {
     const parts = [...document.querySelectorAll('#daily_logs_home_view, #focumon_select_tag, dialog')]

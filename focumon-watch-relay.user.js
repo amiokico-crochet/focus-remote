@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.8
+// @version      2.9
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -259,7 +259,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.8: ' + message;
+    const next = 'Watch 2.9: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 
@@ -284,7 +284,8 @@
   const cancelAlarm = (alarm) => (alarm.ids || []).forEach((id) => ntfy('DELETE', '/' + id));
   function scheduleAlarm(alarm, ms) {
     const now = Date.now();
-    alarm.ids = [0, 1, 2, 3, 4].map((i) => 't' + now + '-' + i);   // five buzzes, a minute apart
+    // one buzz unless you ask for more: dismissing a notification cannot cancel the later ones
+    alarm.ids = Array.from({ length: GM_getValue('buzzes', 1) }, (_, i) => 't' + now + '-' + i);
     alarm.ids.forEach((id, i) => ntfy('POST', '/' + id, Math.max(10, Math.round(ms / 1000)) + i * 60));
     alarm.endsAt = now + ms;
   }
@@ -414,6 +415,10 @@
   GM_registerMenuCommand("Set time's-up channel", () => {
     const value = window.prompt('ntfy channel name (leave empty to turn alerts off):', channel());
     if (value !== null) GM_setValue('ntfy', value.trim().replace(/[^\w-]/g, ''));
+  });
+  GM_registerMenuCommand("Set number of time's-up buzzes", () => {
+    const value = window.prompt('How many buzzes, a minute apart? (1 to 5)', GM_getValue('buzzes', 1));
+    if (value !== null) GM_setValue('buzzes', Math.min(5, Math.max(1, parseInt(value, 10) || 1)));
   });
   GM_registerMenuCommand("Send test time's-up", () => (channel() ? ntfy('POST', '', 0) : note('set a channel first')));
   // if the buddy list still won't show, this copies just that part of the page

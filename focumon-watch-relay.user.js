@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.7
+// @version      2.8
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -259,7 +259,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.7: ' + message;
+    const next = 'Watch 2.8: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 
@@ -289,39 +289,75 @@
     alarm.endsAt = now + ms;
   }
 
-  // Follow the task you are on: "Tidy Room (15 min)" alerts in 15 minutes.
+  // When Focumon's own alarm is due (0 if the page has none)
+  function focumonAlarmEnd() {
+    const meta = (name) => {
+      const el = $('meta#logo-timer-' + name);
+      return el ? Number(el.content) : 0;
+    };
+    const set = meta('alarm-set-at-ms'), length = meta('alarm-duration-seconds');
+    return set && length ? set + length * 1000 : 0;
+  }
+  // Otherwise the block's "Time estimate" (hours:minutes) less time spent, or "(15 min)" in its name
+  function blockMs(id) {
+    const block = document.getElementById('stack_item_' + id);
+    const read = (tip) => {
+      const found = block && /(\d+):(\d+)/.exec(text(block.querySelector('[data-tip="' + tip + '"]')));
+      return found ? (Number(found[1]) * 60 + Number(found[2])) * 60000 : 0;
+    };
+    const estimate = read('Time estimate');
+    if (estimate) return Math.max(0, estimate - read('Time spent'));
+    const named = block && /(\d+)\s*min/i.exec(block.textContent);
+    return named ? Number(named[1]) * 60000 : 0;
+  }
+
   // Finishing, switching or ending cancels; a break pauses the countdown.
   function syncAlarm(s) {
     if (!channel()) return;
     let alarm = JSON.parse(GM_getValue('alarm', 'null'));
-    if (alarm && (s.rewards || s.current !== alarm.task)) {
-      cancelAlarm(alarm);
+    const drop = () => {
+      if (alarm) cancelAlarm(alarm);
       GM_deleteValue('alarm');
       alarm = null;
+    };
+    if (s.rewards) return drop();
+    if (alarm && alarm.task && s.current !== alarm.task) {
+      GM_setValue('alarmIgnore', alarm.focumon || 0); // that timer belonged to the task you left
+      drop();
     }
-    if (!s.current || s.rewards) return;
-    if (!alarm) {
-      const task = s.stack.find((t) => t.id === s.current);
-      const minutes = task && /(\d+)\s*min/i.exec(task.name);
-      if (!minutes) return;
-      alarm = { task: s.current, left: Number(minutes[1]) * 60000, endsAt: 0, ids: [] };
+    const save = () => { if (alarm) GM_setValue('alarm', JSON.stringify(alarm)); };
+    if (!!s.toggle && !/take a break/i.test(s.toggle)) {
+      if (alarm && alarm.endsAt) {
+        alarm.left = Math.max(0, alarm.endsAt - Date.now());
+        alarm.endsAt = 0;
+        cancelAlarm(alarm);
+      }
+      return save();
     }
-    const resting = !!s.toggle && !/take a break/i.test(s.toggle);
-    if (resting && alarm.endsAt) {
-      alarm.left = Math.max(0, alarm.endsAt - Date.now());
-      alarm.endsAt = 0;
-      cancelAlarm(alarm);
-    } else if (!resting && !alarm.endsAt && alarm.left > 0) {
+    const due = focumonAlarmEnd();
+    if (due > Date.now() + 5000 && due !== GM_getValue('alarmIgnore', 0)) {
+      if (!alarm || !alarm.endsAt || Math.abs(alarm.endsAt - due) > 15000) {
+        drop();
+        alarm = { task: s.current, focumon: due };
+        scheduleAlarm(alarm, due - Date.now());
+      }
+    } else if (!alarm && s.current) {
+      const ms = blockMs(s.current);
+      if (ms) {
+        alarm = { task: s.current };
+        scheduleAlarm(alarm, ms);
+      }
+    } else if (alarm && !alarm.endsAt && alarm.left > 0) {
       scheduleAlarm(alarm, alarm.left);
     }
-    GM_setValue('alarm', JSON.stringify(alarm));
+    save();
   }
   function alarmNote() {
     if (!channel()) return '';
     if (Date.now() - GM_getValue('alarmError', 0) < 60000) return ', alert FAILED';
     const alarm = JSON.parse(GM_getValue('alarm', 'null'));
     const left = alarm && alarm.endsAt - Date.now();
-    return left > 0 ? ', alert in ' + Math.ceil(left / 60000) + ' min' : '';
+    return left > 0 ? ', alert in ' + Math.ceil(left / 60000) + ' min' : ', no alert set';
   }
 
   let busy = false;

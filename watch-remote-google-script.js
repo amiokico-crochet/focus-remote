@@ -65,8 +65,6 @@ const PAGE = `<!doctype html>
   #start,#change,#done,#toggle,#end,#rewards,#list button{flex:none;min-height:calc(var(--u)*36);padding:calc(var(--u)*4) calc(var(--u)*7);
     border-radius:calc(var(--u)*18);font-size:calc(var(--u)*11)}
   #title{color:#999;font-size:calc(var(--u)*7)}
-  .idle #toggle{order:1}
-  .idle #end,.idle #rewards,.idle #jump,.idle #ver{order:2}
   #jump{width:auto;padding:calc(var(--u)*5) calc(var(--u)*8);border-radius:99px;font-size:calc(var(--u)*7)}
   #ver{color:#777;font-size:calc(var(--u)*5)}
   #box{position:fixed;inset:0;z-index:2;overflow-y:auto;overscroll-behavior:contain;background:#000;
@@ -92,12 +90,12 @@ const PAGE = `<!doctype html>
 <button id="change" hidden>Change buddy</button>
 <button id="done" class="main" hidden>Complete</button>
 <button id="toggle" hidden></button>
-<div id="title">My stack</div>
-<div id="list"></div>
 <button id="end" hidden>End session</button>
 <button id="rewards" class="main" hidden>Get rewards</button>
+<div id="title">My stack</div>
+<div id="list"></div>
 <button id="jump"></button>
-<div id="ver">v9 quick change</div>
+<div id="ver">v10 one-tap end</div>
 </div>
 <div id="box" hidden>
 <button id="back" class="pill main">Back</button>
@@ -211,7 +209,7 @@ const PAGE = `<!doctype html>
   el('start').onclick = () => send('quick');
   el('change').onclick = openBox;
   el('back').onclick = () => { el('box').hidden = true; asked = false; google.script.run.sendCommand('unbox', ''); };
-  el('end').onclick = () => send('finish');
+  el('end').onclick = () => { send('finish'); el('now').textContent = 'Ending...'; };
   el('rewards').onclick = () => send('rewards');
   el('jump').onclick = () => setHop(!hopping);
   setHop(hopping);

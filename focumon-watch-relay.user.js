@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      1.9
+// @version      2.0
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -9,6 +9,7 @@
 // @grant        GM_setValue
 // @grant        GM_deleteValue
 // @grant        GM_registerMenuCommand
+// @grant        GM_setClipboard
 // @connect      script.google.com
 // @connect      script.googleusercontent.com
 // ==/UserScript==
@@ -60,7 +61,17 @@
   const flag = () => $('a[href$="/conclusion_review"]');
   // the button on the finish screen that actually ends the session
   const rewards = () => [...document.querySelectorAll('button, a, input[type="submit"]')]
-    .find((el) => /get\s+(your\s+)?rewards?/i.test(el.value || el.textContent));
+    .find((el) => /get\s+(your\s+)?rewards?/i.test(el.value || el.textContent))
+    || [...document.querySelectorAll('#conclusion_review [type="submit"]')]
+      .find((el) => /reward|claim|finish|conclude/i.test(el.value || el.textContent));
+  // after End session on the watch, press Get rewards as soon as it appears
+  setInterval(() => {
+    if (Date.now() - GM_getValue('ending', 0) > 20000) return;
+    const button = rewards();
+    if (!button) return;
+    GM_deleteValue('ending');
+    button.click();
+  }, 500);
 
   const quick = () => $('form[action$="/focus_sessions/quick_create"] button');
   // on the home page, find your own sprite by way of the Profile link
@@ -73,7 +84,12 @@
   // Quick change: press Focumon's own Change button, copy its list, tap your pick
   let box = null, boxError = '', boxUntil = 0, tiles = [];
   function changeButton() {
-    const tip = $('[data-tip="Change" i]');
+    // by its tooltip, or else by the paw icon next to the binoculars
+    let tip = $('[data-tip="Change" i], [title="Change" i], [aria-label="Change" i]');
+    if (!tip) {
+      const paw = document.querySelector('#daily_logs_home_view path[d^="M240,108a28"]');
+      tip = paw && paw.closest('a, button, label, [data-action*="click"]');
+    }
     if (!tip) return null;
     return tip.matches('a, button') ? tip : tip.querySelector('a, button') || tip.closest('a, button') || tip;
   }
@@ -154,7 +170,10 @@
       return;
     }
     if (command.action === 'quick') target = quick();
-    else if (command.action === 'finish') target = flag();
+    else if (command.action === 'finish') {
+      target = flag();
+      if (target) GM_setValue('ending', Date.now());
+    }
     else if (command.action === 'rewards') target = rewards();
     else if (command.action === 'toggle') target = $('form[action$="/toggle_state"] button');
     else if (/^\d+$/.test(command.id) && (command.action === 'start' || command.action === 'mark_as_completed')) {
@@ -176,7 +195,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 1.9: ' + message;
+    const next = 'Watch 2.0: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 
@@ -230,6 +249,15 @@
   }
 
   GM_registerMenuCommand('Set watch remote URL', askUrl);
+  // if the buddy list still won't show, this copies just that part of the page
+  GM_registerMenuCommand('Copy buddy list info', () => {
+    const parts = [...document.querySelectorAll('#daily_logs_home_view, #focumon_select_tag, dialog')]
+      .map((el) => el.outerHTML).join('\n')
+      .replace(/(authenticity_token" value=")[^"]*/g, '$1')
+      .replace(/( d="[^"]{12})[^"]*/g, '$1');
+    GM_setClipboard(parts);
+    note('copied. Paste it into the chat');
+  });
   GM_registerMenuCommand('Turn watch remote off', () => GM_deleteValue('url'));
   loop();
 })();

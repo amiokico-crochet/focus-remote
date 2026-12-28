@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Focumon Watch Remote (Mac side)
 // @namespace    amioki
-// @version      2.2
+// @version      2.3
 // @description  Shows your Focumon stack on your watch and runs the buttons you tap there
 // @match        https://www.focumon.com/*
 // @grant        GM_xmlhttpRequest
@@ -139,7 +139,23 @@
     if (cancel) cancel.click();
   }
 
-  // In a session: what Focumon shows. Before one: the buddy last seen or picked.
+  // The "My Focus Buddy" card on the home page: sprite, level and an EXP bar
+  function focusBuddy() {
+    let card = [...document.querySelectorAll('[data-tip="My Focus Buddy" i]')]
+      .find((el) => el.querySelector('img[src*="/focumon/mini/"]'));
+    for (const img of document.querySelectorAll('#daily_logs_home_view img[src*="/focumon/mini/"]')) {
+      if (card) break;
+      let el = img.parentElement;
+      for (let up = 0; el && up < 4 && !el.closest('#habits'); up++, el = el.parentElement) {
+        if (/\bEXP\b/i.test(el.textContent)) { card = el; break; }
+      }
+    }
+    if (!card) return null;
+    const level = /LV\.?\s*(\d+)/i.exec(card.textContent);
+    return { img: card.querySelector('img[src*="/focumon/mini/"]').src, lv: level ? level[1] : '' };
+  }
+
+  // In a session: what Focumon shows. Before one: your focus buddy.
   function myBuddies() {
     const live = buddies();
     if (live.length) {
@@ -147,6 +163,8 @@
       if (GM_getValue('picked', '') !== last) GM_setValue('picked', last);
       return live;
     }
+    const mine = focusBuddy();
+    if (mine) return [mine];
     const last = GM_getValue('picked', '');
     return quick() && last ? [JSON.parse(last)] : [];
   }
@@ -215,7 +233,7 @@
         + 'background:#2c282a;color:#fff;font:12px sans-serif;pointer-events:none';
       document.body.appendChild(tag);
     }
-    const next = 'Watch 2.2: ' + message;
+    const next = 'Watch 2.3: ' + message;
     if (tag.textContent !== next) tag.textContent = next;
   }
 
